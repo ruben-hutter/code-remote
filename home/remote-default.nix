@@ -513,12 +513,15 @@ in
     # zsh + its three plugins (packages, NOT programs.zsh: that module would
     # generate its own .zshrc and clash with the cfg-sourced one above).
     # Login shell itself is switched by the bootstrap (chsh). eza: fzf-tab's
-    # cd preview.
+    # cd preview. glow: `q` markdown rendering (cfg zshrc falls back to cat
+    # without it). fastfetch: the .zshrc greeting (desktop parity).
     zsh
     zsh-autosuggestions
     zsh-syntax-highlighting
     zsh-fzf-tab
     eza
+    glow
+    fastfetch
 
     # gh: installed via programs.gh above (also wires the git credential
     # helper) — auth provisioned by bin/code-remote (PAT from local pass →
