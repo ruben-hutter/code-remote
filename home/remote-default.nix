@@ -155,13 +155,14 @@ in
 
       # PATH (deduped via typeset -U), user dirs in front — same order as
       # home.sessionVariables.PATH; ~/.local/bin FIRST so the wl-copy OSC52
-      # shim shadows any real wl-copy.
+      # shim shadows any real wl-copy. $path UNQUOTED: in zsh a quoted array
+      # ("$path") expands as ONE space-joined word and would corrupt PATH.
       typeset -U path PATH
       path=(
           "$HOME/.local/bin"
           "$HOME/.pi/agent/bin"
           "$HOME/.nix-profile/bin"
-          "$path"
+          $path
       )
     '';
     ".zshenv".text = ''
