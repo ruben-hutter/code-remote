@@ -3,7 +3,7 @@
 # (~/code-remote). Idempotent: safe to re-run at any time. Everything
 # declarative lives in flake.nix + home/; this script is the thin imperative
 # residue nix cannot express: git identity seed, base tools, nix install,
-# HM activation, pi, nvim plugin fetch + warm-up, user linger.
+# HM activation, zsh login shell, pi, nvim plugin fetch + warm-up, user linger.
 set -euo pipefail
 
 # nix version ON THE HOSTS must match the nix that computes flake.lock on
@@ -235,6 +235,35 @@ hm_switch() {
   ok "home-manager active ($(readlink "$HOME/.nix-profile" 2>/dev/null | grep -oE 'home-manager-generation|[0-9]+-link' || echo 'generation set'))"
 }
 
+# --- login shell (zsh) ---------------------------------------------------------
+# ssh spawns the passwd shell — without this, ssh logins would still land in
+# bash even though zsh + its config are installed. Boot/systemd are unaffected
+# (they never use the user's login shell), and scripts keep running bash
+# explicitly. The PROFILE path is the chsh target (stable across rebuilds,
+# unlike the store path); chsh requires it listed in /etc/shells first.
+enable_zsh_login_shell() {
+  local zshbin="$HOME/.nix-profile/bin/zsh"
+  [ -x "$zshbin" ] || { warn "zsh not in the nix profile — login shell unchanged"; return 0; }
+  if ! grep -qxF "$zshbin" /etc/shells 2>/dev/null; then
+    if have sudo; then
+      if echo "$zshbin" | sudo tee -a /etc/shells >/dev/null; then
+        ok "zsh added to /etc/shells"
+      else
+        warn "could not write /etc/shells — chsh would reject the nix zsh"
+      fi
+    else
+      warn "no sudo — cannot add $zshbin to /etc/shells"
+    fi
+  fi
+  if have sudo && [ "$(getent passwd "$(id -un)" | cut -d: -f7)" != "$zshbin" ]; then
+    if sudo chsh -s "$zshbin" "$(id -un)" >/dev/null 2>&1; then
+      ok "login shell set to zsh (effective on the next ssh login)"
+    else
+      warn "chsh failed — login shell unchanged (run: sudo chsh -s $zshbin)"
+    fi
+  fi
+}
+
 # --- user linger ---------------------------------------------------------------
 # tmux >= 3.8 spawns panes as systemd user scopes; without linger, the user
 # manager stops when the ssh session closes and kills detached tmux servers.
@@ -346,6 +375,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   install_nix
   stage_remote_user
   hm_switch
+  enable_zsh_login_shell
   install_pi
   nvim_lazy_restore
   nvim_warmup

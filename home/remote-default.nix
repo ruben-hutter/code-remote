@@ -1,5 +1,6 @@
-# Declarative remote environment for non-NixOS coding VMs: headless,
-# bash-first, shared configs (nvim, starship.toml, lfrc, btop/htop) from the
+# Declarative remote environment for non-NixOS coding VMs: headless, zsh
+# login shell (same live config as the desktop; bash kept for scripts and
+# agents), shared configs (nvim, starship.toml, lfrc, btop/htop) from the
 # nixos-config flake input — one canonical copy, pinned by flake.lock.
 # nvim comes from the cfg input (live fedora dotfiles) instead — see below.
 #
@@ -110,8 +111,12 @@ in
 
   # HM-managed files (one home.file definition — same-module duplicates are
   # a module-system error):
-  # - nvim config from the cfg input (live ~/.cfg), starship.toml (headless
-  #   variant) from the nixos-config input
+  # - nvim config + zsh (.zshrc, .zsh with aliases/functions) from the cfg
+  #   input (live ~/.cfg), starship.toml (headless variant) from the
+  #   nixos-config input
+  # - repo-local headless glue: .zprofile (login-shell env — the desktop
+  #   .zprofile boots niri and is NOT used here) and .zshenv (PATH for
+  #   one-shot `ssh host cmd`, which loads nothing else)
   # - ~/scripts: executables from the scripts input (cht.sh, tmux session
   #   manager, wtree, ...)
   # - ~/.agents/skills: the skills/ subtree — one store symlink, read-only
@@ -120,6 +125,58 @@ in
   home.file = {
     ".config/nvim".source = cfg + "/.config/nvim";
     ".config/starship.toml".source = nixos-config + "/home/programs/assets/starship.toml";
+
+    # zsh — the login/interactive shell, same live config as the desktop
+    # (interactive polish in .zshrc; aliases + functions in .zsh/). The three
+    # plugins (fzf-tab, autosuggestions, syntax-highlighting) are nixpkgs
+    # packages below; the cfg .zshrc sources them from these profile paths
+    # via fallbacks baked into the one canonical file. Login shell itself is
+    # switched by the bootstrap (chsh) — HM cannot do that on non-NixOS.
+    ".zshrc".source = cfg + "/.zshrc";
+    ".zsh".source = cfg + "/.zsh";
+    ".zprofile".text = ''
+      # Headless login-shell env for zsh — repo-local glue (the desktop
+      # .zprofile boots niri and is NOT used here). Sourced by login shells
+      # (ssh, tmux panes); interactive polish lives in .zshrc.
+
+      # state dirs zsh expects: compdump + shared history — zsh does not
+      # create missing parent dirs
+      mkdir -p "$HOME/.cache/zsh" "$HOME/.local/share/zsh"
+
+      # nix daemon profile script (both nix profiles on PATH, XDG data dirs)
+      [[ -e /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]] \
+          && . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+
+      # HM session vars (PATH order from home.sessionVariables, EDITOR, XDG
+      # dirs): .profile sources this for bash login shells, zsh ignores
+      # .profile — so source it here as well.
+      [ -r "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ] && \
+          . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
+
+      # PATH (deduped via typeset -U), user dirs in front — same order as
+      # home.sessionVariables.PATH; ~/.local/bin FIRST so the wl-copy OSC52
+      # shim shadows any real wl-copy.
+      typeset -U path PATH
+      path=(
+          "$HOME/.local/bin"
+          "$HOME/.pi/agent/bin"
+          "$HOME/.nix-profile/bin"
+          "$path"
+      )
+    '';
+    ".zshenv".text = ''
+      # Sourced by EVERY zsh invocation — including the `zsh -c <cmd>` that
+      # sshd runs for one-shot remote commands (`ssh host cmd` loads nothing
+      # else): keep the nix-profile tools visible there. Mirrors
+      # home.sessionVariables.PATH; system dirs stay behind the prepends.
+      typeset -U path PATH
+      path=(
+          "$HOME/.local/bin"
+          "$HOME/.pi/agent/bin"
+          "$HOME/.nix-profile/bin"
+          $path
+      )
+    '';
     ".agents/skills".source = "${skills}/skills";
     ".local/bin/wl-copy" = {
       text = ''
@@ -151,7 +208,9 @@ in
     }) (builtins.attrNames (builtins.readDir scripts))
   );
 
-  # bash — the interactive shell on remotes (no fish)
+  # bash — kept for scripts, agents and as a fallback shell; the login shell
+  # is zsh (bootstrap chsh + zsh config above). This module still gives
+  # explicit `bash` sessions completion, aliases and the tm picker.
   programs.bash = {
     enable = true;
     enableCompletion = true;
@@ -219,7 +278,7 @@ in
     ];
   };
 
-  # tmux — bash panes, OSC52 yank for headless hosts (see wl-copy shim)
+  # tmux — zsh panes (login shells), OSC52 yank for headless hosts (see wl-copy shim)
   programs.tmux = {
     enable = true;
     terminal = "screen-256color";
@@ -288,9 +347,11 @@ in
       # shell's startup PATH (profile already sourced)
       set-environment -g PATH "$HOME/.local/bin:$HOME/.pi/agent/bin:$HOME/.nix-profile/bin:$PATH"
 
-      # bash-first, whatever the login shell says
-      set -g default-shell /bin/bash
-      set -g default-command /bin/bash
+      # zsh panes (login shells: .zprofile sets PATH/XDG, .zshrc loads
+      # plugins + starship + the tm-guarded greeting). Store path — stable
+      # until a nixpkgs bump; the same binary the bootstrap chsh targets via
+      # ~/.nix-profile/bin/zsh.
+      set -g default-shell ${pkgs.zsh}/bin/zsh
 
       set -g renumber-windows on
 
@@ -447,6 +508,16 @@ in
     jq
     zip
     htop
+
+    # zsh + its three plugins (packages, NOT programs.zsh: that module would
+    # generate its own .zshrc and clash with the cfg-sourced one above).
+    # Login shell itself is switched by the bootstrap (chsh). eza: fzf-tab's
+    # cd preview.
+    zsh
+    zsh-autosuggestions
+    zsh-syntax-highlighting
+    zsh-fzf-tab
+    eza
 
     # gh: installed via programs.gh above (also wires the git credential
     # helper) — auth provisioned by bin/code-remote (PAT from local pass →

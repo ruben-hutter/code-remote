@@ -6,11 +6,13 @@ GitHub SSH keys on the remote. **Self-contained**: the host clones exactly
 **one** repo (this one) and builds its own environment; your machine only
 ever sends credentials.
 
-Everything declarative lives in this repo's `flake.nix` + `home/`: a headless,
-bash-first home-manager profile. Desktop-shared configs come from two repos as
-**flake inputs** — one canonical copy each, no duplication, pinned by
-`flake.lock`: nvim from the [`~/.cfg`](https://github.com/ruben-hutter/.cfg)
-live dotfiles, starship/lf/btop/htop headless variants from the
+Everything declarative lives in this repo's `flake.nix` + `home/`: a headless
+home-manager profile with your zsh setup as the login shell (same live config
+as the desktop; bash stays installed for scripts and agents). Desktop-shared
+configs come from two repos as **flake inputs** — one canonical copy each,
+no duplication, pinned by `flake.lock`: nvim + zsh from the
+[`~/.cfg`](https://github.com/ruben-hutter/.cfg) live dotfiles,
+starship/lf/btop/htop headless variants from the
 [`nixos-config`](https://github.com/ruben-hutter/nixos-config) desktop repo;
 scripts and agent skills are flake inputs the same way (public,
 fetched read-only into the nix store — no clones, no submodules).
@@ -50,12 +52,15 @@ That's it. `bin/code-remote` (or `just bootstrap myserver`):
    4. stages your username into `home/remote-user.nix` (per-host identity;
       staged because a flake in a git tree is sourced from the git index)
    5. builds + activates the home-manager generation (`~/.nix-profile`, XDG
-      configs, store-symlinked nvim/tmux/starship; `~/scripts` +
+      configs, store-symlinked nvim/tmux/starship/zsh; `~/scripts` +
       `~/.agents/skills` come from the locked `scripts`/`skills` flake
-      inputs). Pre-existing dotfiles (`~/.bashrc`, `~/.tmux.conf`,
+      inputs). Pre-existing dotfiles (`~/.bashrc`, `~/.zshrc`, `~/.tmux.conf`,
       `~/.config/nvim`, …) are moved aside as `*.pre-home-manager` by the
       activation itself
-   6. installs **pi** (official install.sh → `~/.pi/agent/bin`) and reconciles
+   6. sets the login shell to zsh (`~/.nix-profile/bin/zsh`, added to
+      `/etc/shells` via sudo; boot and scripts are unaffected — they run bash
+      explicitly)
+   7. installs **pi** (official install.sh → `~/.pi/agent/bin`) and reconciles
       declared pi packages, fetches nvim plugins (pinned by the desktop
       `lazy-lock.json`), warms up nvim (headless scratch-file open so the
       one-time mason/treesitter/copilot installs finish during bootstrap,
@@ -84,20 +89,21 @@ github:ruben-hutter/code-remote ◀─ git clone → ~/code-remote (flake + boot
    no clones, no submodules):
    ├─ github:NixOS/nixpkgs + home-manager          → the HM generation
    ├─ github:ruben-hutter/nixos-config             → starship/lf/btop/htop configs (headless variants)
-   ├─ github:ruben-hutter/.cfg                    → nvim config (the live fedora dotfiles)
+   ├─ github:ruben-hutter/.cfg                    → nvim + zsh configs (the live fedora dotfiles)
    ├─ github:ruben-hutter/scripts → ~/scripts      (cht.sh, session manager, wtree)
    └─ github:ruben-hutter/skills  → ~/.agents/skills (store symlink)
 
 sync + bootstrap (one command, from your machine):
 ~/.pi/agent config + keys     ───▶ ~/.pi/agent          (keys resolved from pass LOCALLY)
 pass github/pat               ───▶ gh auth login        (token resolved LOCALLY, after bootstrap)
-~/.bashrc-personal            ───▶ ~/.bashrc-personal   (aliases — data, HM sources it; `upal` rewritten dnf→apt for the host)
+~/.bashrc-personal            ───▶ ~/.bashrc-personal   (aliases — data, sourced by bash AND zsh; `upal` rewritten dnf→apt for the host)
 
 then ON the host, bootstrap.sh:
 │
 ├─ nix (official installer, sudo for /nix)
 ├─ nix build ~/code-remote#homeConfigurations.remote...
 ├─ generation activate  → ~/.nix-profile + home files (conflicts → *.pre-home-manager)
+├─ chsh → zsh login shell (~/.nix-profile/bin/zsh, added to /etc/shells)
 ├─ pi (pi.dev install.sh → ~/.pi/agent/bin)
 └─ nvim "+Lazy! restore" (pins from lazy-lock.json) + user linger
 ```
@@ -116,15 +122,16 @@ flow through the cfg input pin + re-bootstrap, exactly like everything else.
 ## What the remote gets (declarative, from the flake)
 
 One `home-manager` profile — `homeConfigurations.remote` (x86_64) /
-`remote-aarch64`, headless and **bash-first** (no fish on remotes):
+`remote-aarch64`, headless, **zsh login shell** (your live desktop config via
+the `cfg` input; bash stays installed for scripts and agents):
 
 | Area | What |
 |---|---|
 | nvim | your full config, from the `cfg` flake input (live `~/.cfg` dotfiles), store-symlinked; plugins pinned by its `lazy-lock.json` |
-| tmux | bash panes, C-a prefix, vi mode, catppuccin, OSC52 yank on headless, resurrect/continuum, cht.sh + session-manager binds — from `~/scripts` |
-| shell | bash + starship (+ ssh hostname/container modules), fzf, direnv hook, `~/.bashrc-personal` sourced; new interactive shells drop straight into the tmux session picker (`tm` — no-op inside tmux) |
+| tmux | zsh panes (login shells), C-a prefix, vi mode, catppuccin, OSC52 yank on headless, resurrect/continuum, cht.sh + session-manager binds — from `~/scripts` |
+| shell | **zsh** — your full interactive config from the `cfg` input: fzf-tab completion, fish-style autosuggestions, syntax highlighting (all three as nixpkgs packages sourced by path fallbacks in that `.zshrc`), vi mode, smart `q` Enter, `~/.zsh/aliases.zsh` + functions, `.bashrc-personal` sourced after them (pushed data wins — apt `upal`); login shell switched by the bootstrap (`chsh`); bash kept for scripts/agents; new interactive shells drop straight into the tmux session picker (`tm` — no-op inside tmux) |
 | nix dev shells | direnv + `nix-command flakes`, nix-direnv caching — `use flake` in any `.envrc` (LiveTogether-style) just works after `direnv allow` |
-| tools | neovim, nodejs, go (Mason builds gopls from source), gcc, tree-sitter (Mason/treesitter), ripgrep, fd, fzf, jq, lazygit, gh, bat, btop, htop, lf, gopls, nil, wget/curl/tree/unzip/zip, `~/scripts` (locked `scripts` flake input) |
+| tools | neovim, zsh + zsh-fzf-tab/zsh-autosuggestions/zsh-syntax-highlighting, eza, nodejs, go (Mason builds gopls from source), gcc, tree-sitter (Mason/treesitter), ripgrep, fd, fzf, jq, lazygit, gh, bat, btop, htop, lf, gopls, nil, wget/curl/tree/unzip/zip, `~/scripts` (locked `scripts` flake input) |
 | git | same settings as desktop, **signing off** (no gpg keys on remotes) |
 | local AI router | ollama (CPU build) as a systemd user service + a pulled `qwen2.5:1.5b-instruct` judge model — serves the local routing judge of the `zai/auto` pi extension (`glm-auto.ts`, synced from your machine's `extensions/`); without it the extension falls back to a remote judge call |
 
@@ -148,7 +155,8 @@ run):
   Seeding a fresh remote (which has no `auth.json` at all) happens only if
   you answer `y` at the prompt `bin/code-remote` asks up front; an existing
   one is always merge-updated.
-- `~/.bashrc-personal` (aliases).
+- `~/.bashrc-personal` (aliases — the personal data layer sourced by **both**
+  shells: the HM bashrc and the cfg zshrc).
 
 Pushed by `bin/code-remote` **after** the bootstrap (the tools must exist
 first):
@@ -159,10 +167,11 @@ first):
   `repo`/`read:org` or a fine-grained one covering your repos). Re-running
   re-pushes, so token rotations propagate.
 
-Not synced at all anymore: `~/.bashrc`, `~/.tmux.conf`, `~/.config/nvim/`,
-`~/.config/starship.toml`, `~/scripts`, `~/.agents/skills`, `~/nixos-config` —
-**home-manager owns the first five** (edit nvim in `~/.cfg`, the headless
-variants in the nixos-config repo), the
+Not synced at all anymore: `~/.bashrc`, `~/.zshrc`, `~/.zsh/`,
+`~/.tmux.conf`, `~/.config/nvim/`, `~/.config/starship.toml`, `~/scripts`,
+`~/.agents/skills`, `~/nixos-config` — **home-manager owns all of them**
+(nvim + zsh come from `~/.cfg` — edit them there; the headless variants in
+the nixos-config repo), the
 last two are plain git clones on the host that the bootstrap script updates.
 
 ## First run
@@ -186,10 +195,10 @@ abort on them) — the HM generation then owns everything.
   script dies with a clear message there).
 - **sudo** is needed once, for nix (`/nix` + daemon users). Without sudo,
   bootstrap dies with a clear message (install nix manually, re-run).
-- **Non-interactive ssh** (`ssh host <cmd>`): the HM bashrc has an
-  interactivity guard, so PATH comes from `.profile` — login shells and tmux
-  panes are fine, but a bare non-login command only sees `~/.local/bin`.
-  Connect with plain ssh (interactive login) or your own tool.
+- **Non-interactive ssh** (`ssh host <cmd>`): sshd runs `zsh -c`, which
+  sources only `~/.zshenv` — that file prepends `~/.local/bin`,
+  `~/.pi/agent/bin` and `~/.nix-profile/bin`, so one-shot remote commands see
+  the nix-profile tools. System dirs stay behind the prepends.
 - Disk: the nix closure is ~1–2 GB, plus ~1 GB for the ollama judge model
   (pulled once on first activation) — fine for normal VMs, tight below
   ~5 GB disks.

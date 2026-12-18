@@ -3,11 +3,11 @@
     "cfg": {
       "flake": false,
       "locked": {
-        "lastModified": 1795350568,
-        "narHash": "sha256-bNzZz1fJPxETkXahTkjZ4zWji82GHD5eVsSmqcmaHTI=",
+        "lastModified": 1797588325,
+        "narHash": "sha256-LX8XECYWm8QHwqHlXcT22cFs6CBLe1GhBvY7QdtHnSU=",
         "owner": "ruben-hutter",
         "repo": ".cfg",
-        "rev": "762dfc83a406df973fdc83892247d15fcec79df7",
+        "rev": "6d5c5b4888f91bb9b3ffe8184e4979204630b9eb",
         "type": "github"
       },
       "original": {
