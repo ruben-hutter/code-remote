@@ -3,11 +3,11 @@
     "cfg": {
       "flake": false,
       "locked": {
-        "lastModified": 1797588325,
-        "narHash": "sha256-LX8XECYWm8QHwqHlXcT22cFs6CBLe1GhBvY7QdtHnSU=",
+        "lastModified": 1798066499,
+        "narHash": "sha256-ZzH1xA3C7SG9l7XOPa/WxQyTqtwN53KBO/peCWF9WKA=",
         "owner": "ruben-hutter",
         "repo": ".cfg",
-        "rev": "6d5c5b4888f91bb9b3ffe8184e4979204630b9eb",
+        "rev": "55d7f74600ce761f60de446fb044f972b1929b05",
         "type": "github"
       },
       "original": {
@@ -82,11 +82,11 @@
     "scripts": {
       "flake": false,
       "locked": {
-        "lastModified": 1794419679,
-        "narHash": "sha256-TgCxRnOAUwz9JXEyn7y2xP5Ppr+C0M432tJiQo56mDo=",
+        "lastModified": 1798221185,
+        "narHash": "sha256-NbkmMOUjlLntDLwT3Mr9gRyNeqzqNk6DSbmQdeGCLBA=",
         "owner": "ruben-hutter",
         "repo": "scripts",
-        "rev": "5c52ec985f486438d9a6935ea72121e60d17dc8e",
+        "rev": "a27859da801fab0b7cd0001d41b278963866266b",
         "type": "github"
       },
       "original": {

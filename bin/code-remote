@@ -44,9 +44,10 @@ push_data_configs() {
 
   # hosts here are Debian/Ubuntu — rewrite the Fedora-flavored `upal` alias
   # (dnf) for apt in the PUSHED copy only (the local file stays untouched).
-  # On the host this file is the personal-alias data layer for BOTH shells:
-  # sourced by the HM bashrc and by the cfg zshrc (after aliases.zsh, so
-  # pushed aliases win)
+  # On the host this file is the personal-alias data layer, sourced by the
+  # cfg zshrc AFTER aliases.zsh (so pushed aliases win). The legacy
+  # .bashrc-personal NAME is the cfg zshrc's sourcing contract — remotes
+  # have no bash config of their own (zsh login shell only).
   if [ -f "$HOME/.bashrc-personal" ]; then
     local brc
     brc="$(mktemp)"

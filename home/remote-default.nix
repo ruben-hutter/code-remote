@@ -1,8 +1,9 @@
 # Declarative remote environment for non-NixOS coding VMs: headless, zsh
-# login shell (same live config as the desktop; bash kept for scripts and
-# agents), shared configs (nvim, starship.toml, lfrc, btop/htop) from the
-# nixos-config flake input — one canonical copy, pinned by flake.lock.
-# nvim comes from the cfg input (live fedora dotfiles) instead — see below.
+# login shell (same live config as the desktop — the cfg input; bash is
+# deliberately NOT configured), shared configs (nvim, starship.toml, lfrc,
+# btop/htop) from the nixos-config flake input — one canonical copy, pinned
+# by flake lock. nvim comes from the cfg input (live fedora dotfiles)
+# instead — see below.
 #
 # Host identity (username/homeDirectory) comes from home/remote-user.nix,
 # written and STAGED by the bootstrap on the target host — a flake in a git
@@ -209,52 +210,14 @@ in
     }) (builtins.attrNames (builtins.readDir scripts))
   );
 
-  # bash — kept for scripts, agents and as a fallback shell; the login shell
-  # is zsh (bootstrap chsh + zsh config above). This module still gives
-  # explicit `bash` sessions completion, aliases and the tm picker.
-  programs.bash = {
-    enable = true;
-    enableCompletion = true;
-    historyControl = [ "ignoreboth" "erasedups" ];
-
-    shellAliases = {
-      ll = "ls -la";
-      la = "ls -a";
-      l = "ls";
-      "cd.." = "cd ..";
-      grep = "grep --color=auto";
-      clera = "clear";
-      nv = "nvim";
-    };
-
-    initExtra = ''
-      # hm-session-vars.sh (PATH incl. the shims + pi, EDITOR, ...) is only
-      # sourced by ~/.profile (login shells); tmux panes run interactive
-      # NON-LOGIN shells and would never see it — source it here too.
-      [ -r "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ] && \
-        . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
-
-      bind "set completion-ignore-case on"
-
-      # personal aliases, pushed by bin/code-remote (data, not logic — outside HM)
-      [ -r "$HOME/.bashrc-personal" ] && . "$HOME/.bashrc-personal"
-
-      # tm — tmux session picker, no-op inside tmux. Must be a FUNCTION, not
-      # an alias: an alias tm=… expands while this very definition line is
-      # parsed, mangling it into an invalid identifier — which kills the
-      # inside-tmux guard and runs the picker on every pane.
-      tm() { [ -n "''${TMUX:-}" ] || "$HOME/scripts/tmux_session_manager.sh" "$@"; }
-
-      # drop new plain ssh shells straight into the session picker; inside
-      # tmux the guard makes this a no-op, and `ssh host cmd` never loads
-      # the interactive bashrc at all
-      tm
-    '';
-  };
+  # bash: intentionally NOT configured — zsh is the login shell (bootstrap
+  # chsh) and the only interactive shell humans and agents get; aliases,
+  # functions and the tm picker all come from the cfg .zshrc/.zsh above.
+  # The personal-alias data layer is ~/.bashrc-personal, pushed by
+  # bin/code-remote and sourced by the cfg zshrc (see its comment there).
 
   programs.starship = {
     enable = true;
-    enableBashIntegration = true;
     enableFishIntegration = false;
   };
 
@@ -264,7 +227,6 @@ in
   # re-evaluate on every cd
   programs.direnv = {
     enable = true;
-    enableBashIntegration = true;
     nix-direnv.enable = true;
   };
 
@@ -295,15 +257,27 @@ in
       {
         plugin = catppuccin;
         extraConfig = ''
+          # ported from the live desktop ~/.tmux.conf catppuccin block
           set -g @catppuccin_flavour 'mocha'
-          set -g @catppuccin_window_status_style "rounded"
+          set -g @catppuccin_window_status_style "basic"
+          set -g @catppuccin_status_left_separator ""
+          set -g @catppuccin_status_module_text_bg "default"
+          set -g @catppuccin_status_application_icon_bg "default"
+          set -g @catppuccin_status_application_icon_fg "#{@thm_maroon}"
+          set -g @catppuccin_status_session_icon_bg "default"
+          set -g @catppuccin_status_session_icon_fg "#{?client_prefix,#{@thm_red},#{@thm_green}}"
+          set -g @catppuccin_status_host_icon_bg "default"
+          set -g @catppuccin_status_host_icon_fg "#{@thm_mauve}"
+          # show (short) hostname so remote machines are distinguishable
+          set -g @catppuccin_host_text " #{host}"
           # status-right must be set HERE, not in extraConfig below: home-manager
           # emits extraConfig after all plugin run-shells, so a status-right set
           # there clobbers the #(continuum_save.sh) hook continuum prepends at
           # load — auto-save never fires and sessions are lost on reboot.
+          # Desktop parity: application + session + host (no uptime module).
           set -g status-right "#{E:@catppuccin_status_application}"
           set -ag status-right "#{E:@catppuccin_status_session}"
-          set -ag status-right "#{E:@catppuccin_status_uptime}"
+          set -ag status-right "#{E:@catppuccin_status_host}"
         '';
       }
       {
@@ -385,16 +359,49 @@ in
       # to plain copy-selection silently disables clipboard forwarding)
       bind -T copy-mode-vi 'v' send -X begin-selection
 
+      # focus events: TUIs see focus changes; the pi attention hook dequeues
+      # an entry when its pane gets focus (pane-focus-in)
+      set -g focus-events on
+
       # Custom scripts (~/scripts, from the scripts flake input)
       bind i run-shell "tmux neww $HOME/scripts/cht.sh"
-      bind -n M-f display-popup -E -w 60% -h 60% $HOME/scripts/tmux_session_manager.sh
+      # unified jump box: pi attention entries on top (oldest-first), sessions
+      # below — the Python rewrite (desktop parity; needs python3, see packages)
+      bind -n M-f display-popup -E -w 60% -h 60% $HOME/scripts/tmux_session_manager.py
+
+      # pi attention queue hooks (the script is DELETE-ONLY — entries are
+      # created by pi's notify extension). Desktop parity minus walrus: the
+      # walrus time tracker is a local cargo build, not packaged for remotes.
+      set-hook -g client-session-changed "run-shell -b '$HOME/scripts/pi_attention_hook.sh client-session-changed #{hook_session_name}'"
+      set-hook -g session-closed "run-shell -b '$HOME/scripts/pi_attention_hook.sh session-closed #{hook_session_name}'"
+      set-hook -gw pane-focus-in "run-shell -b '$HOME/scripts/pi_attention_hook.sh pane-focus-in #{hook_pane}'"
+      set-hook -gw pane-died "run-shell -b '$HOME/scripts/pi_attention_hook.sh prune-dead-panes'"
+      set-hook -gw pane-exited "run-shell -b '$HOME/scripts/pi_attention_hook.sh prune-dead-panes'"
+      set-hook -g after-kill-pane "run-shell -b '$HOME/scripts/pi_attention_hook.sh prune-dead-panes'"
+      set-hook -g window-closed "run-shell -b '$HOME/scripts/pi_attention_hook.sh prune-dead-panes'"
 
       # Status bar config — status-right itself is set in the catppuccin plugin
       # block above (setting it here would clobber continuum's save hook)
       set -g status-right-length 100
       set -g status-left-length 100
       set -g status-left ""
-      set -g status on
+
+      # --- float boxes: rounded border box around every window tab and badge --
+      # 3 status rows: border / content / border — tightest possible with box
+      # borders. Ported from the live desktop ~/.tmux.conf (unpadded
+      # status-format variant). Replaces plain `set -g status on`.
+      set -g @box_window_width "#{e|+:#{w:#{p-2:window_index}},#{e|+:1,#{w:#{=/7/…:window_name}}}}"
+      set -g @box_application_width "#{e|+:#{w:#{E:@catppuccin_application_icon}},#{w:#{=/6/…:pane_current_command}}}"
+      set -g @box_session_width "#{e|+:#{w:#{E:@catppuccin_session_icon}},#{w:#{=/6/…:session_name}}}"
+      set -g @box_host_width "#{e|+:#{w:#{E:@catppuccin_host_icon}},#{w:#{=/5/…:host}}}"
+      set -g status 3
+      set -g status-style "bg=default,fg=#{@thm_fg}"  # transparent band (plugin sets opaque mantle otherwise)
+      set -g @_ctp_status_bg "default"
+      set -gF @box_fg "#{@thm_overlay_0}"      # box line (inactive)
+      set -gF @box_fg_act "#{@thm_mauve}"     # box line (focused window)
+      set -g status-format[0] "#[bg=default]#{W:#[range=window|#{window_index}]#[fg=#{?window_active,#{@box_fg_act},#{@box_fg}}]╭#{R:─,#{E:@box_window_width}}╮}#[align=right]#[fg=#{@box_fg}]╭#{R:─,#{E:@box_application_width}}╮#[fg=#{@box_fg}]╭#{R:─,#{E:@box_session_width}}╮#[fg=#{@box_fg}]╭#{R:─,#{E:@box_host_width}}╮"
+      set -g status-format[1] "#[bg=default]#{W:#[range=window|#{window_index}]#[fg=#{?window_active,#{@box_fg_act},#{@box_fg}}]│#{?window_active,#[fg=#{@thm_mauve}],#[fg=#{@thm_overlay_2}]}#{p-2:window_index}#[fg=#{@thm_fg}] #{=/7/…:window_name}#[fg=#{?window_active,#{@box_fg_act},#{@box_fg}}]│}#[align=right]#[fg=#{@box_fg}]│#[fg=#{@thm_maroon}]#{E:@catppuccin_application_icon}#[fg=#{@thm_fg}]#{=/6/…:pane_current_command}#[fg=#{@box_fg}]│#[fg=#{@box_fg}]│#[fg=#{?client_prefix,#{@thm_red},#{@thm_green}}]#{E:@catppuccin_session_icon}#[fg=#{@thm_fg}]#{=/6/…:session_name}#[fg=#{@box_fg}]│#[fg=#{@box_fg}]│#[fg=#{@thm_mauve}]#{E:@catppuccin_host_icon}#[fg=#{@thm_fg}]#{=/5/…:host}#[fg=#{@box_fg}]│"
+      set -g status-format[2] "#[bg=default]#{W:#[range=window|#{window_index}]#[fg=#{?window_active,#{@box_fg_act},#{@box_fg}}]╰#{R:─,#{E:@box_window_width}}╯}#[align=right]#[fg=#{@box_fg}]╰#{R:─,#{E:@box_application_width}}╯#[fg=#{@box_fg}]╰#{R:─,#{E:@box_session_width}}╯#[fg=#{@box_fg}]╰#{R:─,#{E:@box_host_width}}╯"
 
       # Resurrect/continuum settings live in the resurrect plugin block above
     '';
@@ -490,6 +497,11 @@ in
 
     # pi runtime (pi itself is installed imperatively by the bootstrap)
     nodejs
+
+    # tmux_session_manager.py — the tm picker + M-f jump box (scripts input,
+    # stdlib-only Python; called by the cfg zsh greeting, tm.zsh and tmux's
+    # M-f popup)
+    python3
 
     # local judge server for the glm-auto extension (systemd user service +
     # activation hook above); CPU-only build — the judge model needs no GPU
